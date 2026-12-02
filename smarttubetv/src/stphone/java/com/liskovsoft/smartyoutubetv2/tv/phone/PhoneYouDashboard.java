@@ -101,7 +101,11 @@ final class PhoneYouDashboard {
         if (mCallback.hasSection(MediaGroup.TYPE_HISTORY)) {
             mHistoryAction = RxHelper.execute(YouTubeServiceManager.instance().getContentService().getHistoryObserve(),
                     group -> {
-                        copy(group, mHistory, SHELF_SIZE);
+                        // YouTube's history here has no Shorts: the ones watched in the app go in where they belong
+                        List<Video> youtube = new ArrayList<>();
+                        copy(group, youtube, 60);
+                        mHistory.clear();
+                        mHistory.addAll(PhoneShortsHistory.merge(mActivity, youtube, SHELF_SIZE));
                         mHistoryAdapter.onDataChanged(0);
                         mHistoryShelf.setVisibility(mHistory.isEmpty() ? View.GONE : View.VISIBLE);
                     }, error -> { });

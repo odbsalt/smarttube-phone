@@ -87,6 +87,11 @@ final class PhoneShortsPeek {
         return !mActive && videoId != null && videoId.equals(mVideoId) && mFirstFrame && !mFailed && mPlayer != null;
     }
 
+    /** It has this Short, or is loading it */
+    boolean holds(String videoId) {
+        return videoId != null && videoId.equals(mVideoId) && !mFailed;
+    }
+
     /** While swiping: the waiting Short's first frame shows (as the page coming in), or is hidden again */
     void showWaiting(boolean show) {
         if (!mActive) {
@@ -381,6 +386,9 @@ final class PhoneShortsPeek {
                 .setBufferDurationsMs(4_000, 8_000, 500, 1_000) // the start of a Short, not all of it
                 .createDefaultLoadControl();
         mTrackSelector = new DefaultTrackSelector();
+        // The first second of a Short: up to 720p, so its first frame is there sooner (the main player takes over in
+        // the chosen quality right after)
+        mTrackSelector.setParameters(mTrackSelector.buildUponParameters().setMaxVideoSize(1280, 1280));
         mPlayer = ExoPlayerFactory.newSimpleInstance(mContext, new DefaultRenderersFactory(mContext), mTrackSelector, loadControl);
         mPlayer.setVideoTextureView(mTexture);
         // The same loudness boost as the main player (Settings: volume above 100%, auto volume): otherwise the sound

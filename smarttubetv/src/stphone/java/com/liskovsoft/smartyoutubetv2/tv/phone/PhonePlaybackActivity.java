@@ -148,6 +148,7 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
             }
             videoSearchTick();
             sleepTick();
+            shortsVolumeTick();
             keepScreenOnTick();
             keepDetailsClearOfBar();
             // A Short's picture is still over the video: look often, so the video shows the moment it plays
@@ -215,6 +216,8 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         // The next Short, loaded in a second hidden player (above both pictures, below the Shorts overlay)
         mPeek = new PhoneShortsPeek(this, mVideoBox, 3);
+        // A second one: the Short after loads while the first still plays the one just swiped to (fast swiping)
+        mPeek2 = new PhoneShortsPeek(this, mVideoBox, 3);
         mLiveChat = new PhoneLiveChat(this, liveChatHost());
         View chatButton = findViewById(R.id.phone_ctl_chat);
         if (chatButton != null) {
@@ -538,8 +541,8 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         mHandler.removeCallbacks(mBackgroundTicker);
         // The widget keeps the song, paused; its buttons open the app now
         PhoneWidget.sync(this, currentVideo(), mMusicMode, false, false);
-        if (mPeek != null) {
-            mPeek.release(exoPlayer());
+        for (PhoneShortsPeek peek : peeks()) {
+            peek.release(exoPlayer());
         }
         if (mLiveChat != null) {
             mLiveChat.release();
@@ -768,6 +771,8 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
     /** Width of the comments panel at the right in full screen (0: none) */
     private int mSidePanel;
     private boolean mSideApplied;
+    /** Full screen: the glow around the picture is on (see applySidePanel) */
+    private boolean mGlowApplied;
 
     /**
      * Comments open beside the video (not over it) when the player is in full screen: the panel's width in pixels, as
@@ -800,12 +805,17 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         if (mVideoBox == null) {
             return;
         }
-        boolean side = mSidePanel > 0 && !mPortrait && !mShortsMode && !isPip();
-        if (!side && !mSideApplied) {
+        boolean full = !mPortrait && !mShortsMode && !isPip();
+        boolean side = mSidePanel > 0 && full;
+        // Full screen, as the YouTube app: the black bars beside (or above) the picture glow with its colours
+        boolean glow = side || full && !mMusicMode && PhoneTweaks.ambient(this);
+        if (!side && !glow && !mSideApplied && !mGlowApplied) {
             return;
         }
+        boolean wasSide = mSideApplied;
         mSideApplied = side;
-        if (mVideoBox.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+        mGlowApplied = glow;
+        if ((side || wasSide) && mVideoBox.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) mVideoBox.getLayoutParams();
             int right = side ? mSidePanel : 0;
             if (params.rightMargin != right) {
@@ -813,14 +823,14 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
                 mVideoBox.setLayoutParams(params);
             }
         }
-        mVideoBox.setBackgroundColor(side ? Color.TRANSPARENT : Color.BLACK);
+        mVideoBox.setBackgroundColor(glow ? Color.TRANSPARENT : Color.BLACK);
         if (mPlayer != null) {
-            mPlayer.setSeeThrough(side);
+            mPlayer.setSeeThrough(glow);
         }
         if (mAmbient != null) {
-            mAmbient.setSide(side);
+            mAmbient.setSide(glow);
         }
-        if (!side && mLiveChat != null) {
+        if (!side && wasSide && mLiveChat != null) {
             mLiveChat.layout(); // the live chat's own room, if it has one
         }
         ambientTick();
@@ -2138,8 +2148,9 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         boolean wantsToPlay = exo == null || exo.getPlayWhenReady();
         boolean buffering = exo != null && exo.getPlaybackState() == com.google.android.exoplayer2.Player.STATE_BUFFERING;
         boolean covered = mPoster != null && mPoster.getVisibility() == View.VISIBLE;
-        boolean show = wantsToPlay && (covered || buffering) && !isPip() && !mMinimizing && !mMinimized
-                && (mPeek == null || !mPeek.isActive())
+        // (never on Shorts, as the YouTube app: their picture stays until the video moves)
+        boolean show = wantsToPlay && (covered || buffering) && !isPip() && !mMinimizing && !mMinimized && !mShortsMode
+                && activePeek() == null
                 && (mControls == null || mControls.getVisibility() != View.VISIBLE);
         if (show == (mLoading.getVisibility() == View.VISIBLE)) {
             return;
@@ -2724,7 +2735,7 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
                 && mDetails.getVisibility() == View.VISIBLE
                 && PhoneAmbient.isDark(getResources().getColor(R.color.phone_bg)) && PhoneTweaks.ambient(this);
         // Full screen with the comments beside the video: the glow fills the black around it (any theme, as YouTube)
-        want = want || mPlayer != null && mSideApplied && PhoneTweaks.ambient(this);
+        want = want || mPlayer != null && mGlowApplied && (mSideApplied || PhoneTweaks.ambient(this));
         boolean was = mAmbient.isActive();
         mAmbient.setActive(want);
         if (!want) {
@@ -3114,7 +3125,7 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         mPlayButton.setImageResource(playing ? R.drawable.ic_phone_pause : R.drawable.ic_phone_play);
         if (mShortsPaused != null) {
             // (not while the hidden player hands over: the main one waits paused for a moment then)
-            boolean handingOver = mPeek != null && mPeek.isActive();
+            boolean handingOver = activePeek() != null;
             mShortsPaused.setVisibility(mShortsMode && !playing && !handingOver ? View.VISIBLE : View.GONE);
         }
     }
@@ -3398,12 +3409,18 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
             }
         });
 
+        // As the YouTube app's Shorts: a heart with the likes, comments with their number, Save, Share
         LinearLayout actions = findViewById(R.id.phone_shorts_actions);
-        addShortsAction(actions, R.id.action_thumbs_up, R.drawable.ic_phone_like, getString(R.string.phone_like));
-        addShortsAction(actions, R.id.action_thumbs_down, R.drawable.ic_phone_dislike, getString(R.string.phone_dislike));
-        addShortsAction(actions, R.id.action_chat, R.drawable.ic_phone_comments, getString(R.string.phone_comments));
-        addShortsAction(actions, R.id.action_share, R.drawable.ic_phone_share, getString(R.string.phone_share));
-        addShortsAction(actions, R.id.action_playlist_add, R.drawable.ic_phone_save, getString(R.string.phone_save));
+        addShortsAction(actions, R.id.action_thumbs_up, R.drawable.ic_phone_heart_o, getString(R.string.phone_like));
+        addShortsAction(actions, R.id.action_chat, R.drawable.ic_phone_comment_o, getString(R.string.phone_comments));
+        addShortsAction(actions, R.id.action_playlist_add, R.drawable.ic_phone_bookmark, getString(R.string.phone_save));
+        addShortsAction(actions, R.id.action_share, R.drawable.ic_phone_share_arrow, getString(R.string.phone_share));
+        // Sound on / off for all the Shorts (as the YouTube app's speaker at the top)
+        ImageView mute = findViewById(R.id.phone_shorts_mute);
+        mute.setOnClickListener(v -> {
+            sShortsMuted = !sShortsMuted;
+            shortsVolumeTick();
+        });
 
         GestureDetector detector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
@@ -3582,7 +3599,7 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         FrameLayout overlay = (FrameLayout) mShorts;
         int size = dp(92);
         ImageView thumb = new ImageView(this);
-        thumb.setImageResource(R.drawable.ic_phone_like);
+        thumb.setImageResource(R.drawable.ic_phone_heart_on); // a heart, as the YouTube app's Shorts
         thumb.setImageTintList(ColorStateList.valueOf(Color.WHITE));
         thumb.setAlpha(0f);
         thumb.setScaleX(0.3f);
@@ -3624,7 +3641,29 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
      */
    private boolean mShortReadyLogged;
     private PhoneShortsPeek mPeek;
+    private PhoneShortsPeek mPeek2;
     private String mPeekShortId;
+
+    private java.util.List<PhoneShortsPeek> peeks() {
+        java.util.List<PhoneShortsPeek> list = new java.util.ArrayList<>(2);
+        if (mPeek != null) {
+            list.add(mPeek);
+        }
+        if (mPeek2 != null) {
+            list.add(mPeek2);
+        }
+        return list;
+    }
+
+    /** The hidden player playing the Short just swiped to (until the main player takes over), or null */
+    private PhoneShortsPeek activePeek() {
+        for (PhoneShortsPeek peek : peeks()) {
+            if (peek.isActive()) {
+                return peek;
+            }
+        }
+        return null;
+    }
 
     /**
      * Leaving the Shorts: the hidden player stops at once. Right after a swipe it's the one playing the Short (with its
@@ -3632,9 +3671,11 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
      * in onPause), so its sound could go on after going back.
      */
     private void stopPeek() {
-        if (mPeek != null && !isChangingConfigurations()) {
-            mPeek.end(exoPlayer(), "left the Shorts");
-            mPeek.pause();
+        if (!isChangingConfigurations()) {
+            for (PhoneShortsPeek peek : peeks()) {
+                peek.end(exoPlayer(), "left the Shorts");
+                peek.pause();
+            }
         }
     }
 
@@ -3643,29 +3684,42 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
      * the next one so the next swipe starts at once.
      */
     private void peekTick() {
-        if (mPeek == null) {
+        if (mPeek == null || mPeek2 == null) {
             return;
         }
         com.google.android.exoplayer2.SimpleExoPlayer exo = exoPlayer();
-        if (mPeek.isActive()) {
+        PhoneShortsPeek active = activePeek();
+        if (active != null) {
             if (!mShortsMode || mStopped || isPip() || mMinimized) {
-                mPeek.end(exo, "left the Shorts");
+                active.end(exo, "left the Shorts");
                 return;
             }
             Video video = currentVideo();
-            mPeek.tick(exo, !mAwaitingNewVideo && video != null && video.videoId != null && video.videoId.equals(mPeekShortId));
+            active.tick(exo, !mAwaitingNewVideo && video != null && video.videoId != null && video.videoId.equals(mPeekShortId));
+        }
+        if (!mShortsMode || mStopped || isPip() || mMinimized) {
             return;
         }
-        if (mShortsMode && !mStopped && !isPip() && !mMinimized && !mAwaitingNewVideo && exo != null
-                && exo.getPlayWhenReady() && exo.getPlaybackState() == com.google.android.exoplayer2.Player.STATE_READY) {
-            Video next = PhoneShortsQueue.next(currentVideo());
-            if (next == null) {
-                next = nextShort();
-            }
-            if (next != null) {
-                mPeek.prepare(next.videoId);
-            }
+        // The next Short loads in the free hidden player: while a Short plays, and also while the one just swiped to
+        // still plays in the other hidden player (so a quick next swipe starts at once too)
+        boolean mainPlaying = !mAwaitingNewVideo && exo != null && exo.getPlayWhenReady()
+                && exo.getPlaybackState() == com.google.android.exoplayer2.Player.STATE_READY;
+        if (active == null && !mainPlaying) {
+            return;
         }
+        Video base = active != null && mSwipedTo != null ? mSwipedTo : currentVideo();
+        Video next = PhoneShortsQueue.next(base);
+        if (next == null && active == null) {
+            next = nextShort();
+        }
+        if (next == null || next.videoId == null || next.videoId.equals(mPeekShortId) && active != null) {
+            return;
+        }
+        if (mPeek.holds(next.videoId) && !mPeek.isActive() || mPeek2.holds(next.videoId) && !mPeek2.isActive()) {
+            return; // already there
+        }
+        PhoneShortsPeek free = active == mPeek ? mPeek2 : active == mPeek2 ? mPeek : mPeek;
+        free.prepare(next.videoId);
     }
 
     private String mAutoAdvancedFor;
@@ -3681,7 +3735,7 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         com.google.android.exoplayer2.SimpleExoPlayer exo = exoPlayer();
         Video video = currentVideo();
         if (exo == null || video == null || video.videoId == null || !exo.getPlayWhenReady()
-                || (mPeek != null && mPeek.isActive()) || video.videoId.equals(mAutoAdvancedFor)) {
+                || activePeek() != null || video.videoId.equals(mAutoAdvancedFor)) {
             return;
         }
         long duration = exo.getDuration();
@@ -3996,18 +4050,18 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         mPoster.setTranslationY(offset); // the current Short's picture moves with it
         float incomingY = (mPageDirection > 0 ? height : -height) + offset;
         mIncomingPoster.setTranslationY(incomingY);
-        if (mPeek != null) {
-            View peek = mPeek.view();
-            if (mPeek.isActive()) {
+        for (PhoneShortsPeek hidden : peeks()) {
+            View peek = hidden.view();
+            if (hidden.isActive()) {
                 // The hidden player is still the one playing this Short (just swiped to): it moves with the page,
                 // or the frame would slide away and leave the video standing
                 peek.setTranslationY(offset);
-            } else if (offset != 0 && mIncoming != null && mPeek.hasFrameOf(mIncoming.videoId)) {
+            } else if (offset != 0 && mIncoming != null && hidden.hasFrameOf(mIncoming.videoId)) {
                 // The next Short is loaded: its real first frame comes in under the finger (as in Reels)
-                mPeek.showWaiting(true);
+                hidden.showWaiting(true);
                 peek.setTranslationY(incomingY);
             } else {
-                mPeek.showWaiting(false);
+                hidden.showWaiting(false);
                 peek.setTranslationY(0);
             }
         }
@@ -4015,9 +4069,9 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
 
     /** The hidden player back in place (and hidden, unless it plays the Short on screen) */
     private void resetPeekOffset() {
-        if (mPeek != null) {
-            mPeek.view().setTranslationY(0);
-            mPeek.showWaiting(false);
+        for (PhoneShortsPeek peek : peeks()) {
+            peek.view().setTranslationY(0);
+            peek.showWaiting(false);
         }
     }
 
@@ -4068,8 +4122,21 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
                 refreshShorts(mIncoming);
                 mSwipedTo = mIncoming;
                 // Loaded ahead in the hidden player: it plays now, the main player catches up behind it
-                if (mPeek.takeOver(mIncoming.videoId, exoPlayer(), this::afterPeek)) {
-                    mPeekShortId = mIncoming.videoId;
+                PhoneShortsPeek holder = null;
+                for (PhoneShortsPeek peek : peeks()) {
+                    if (!peek.isActive() && peek.holds(mIncoming.videoId)) {
+                        holder = peek;
+                    }
+                }
+                if (holder != null) {
+                    // Swiped on before the last one handed over: that one steps aside, this one plays
+                    PhoneShortsPeek previous = activePeek();
+                    if (previous != null) {
+                        previous.end(exoPlayer(), "swiped on");
+                    }
+                    if (holder.takeOver(mIncoming.videoId, exoPlayer(), this::afterPeek)) {
+                        mPeekShortId = mIncoming.videoId;
+                    }
                 }
                 String expected = mIncoming.videoId;
                 mExpectedVideoId = expected;
@@ -4174,8 +4241,9 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
             return;
         }
         android.util.Log.d("PhoneShorts", "open " + video.videoId);
-        if (mPeek != null && mPeek.isActive() && !video.videoId.equals(mPeekShortId)) {
-            mPeek.end(exoPlayer(), "another Short opened");
+        PhoneShortsPeek active = activePeek();
+        if (active != null && !video.videoId.equals(mPeekShortId)) {
+            active.end(exoPlayer(), "another Short opened");
         }
         mShortOpenedAt = android.os.SystemClock.elapsedRealtime();
         mShortReadyLogged = false;
@@ -4476,20 +4544,20 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER_HORIZONTAL);
         item.setTag(buttonId);
-        item.setPadding(dp(8), dp(9), dp(8), dp(9));
+        item.setPadding(dp(8), dp(8), dp(8), dp(8));
 
-        // As in the YouTube app: plain white icons (no circle behind them), the count under each
+        // As in the YouTube app: plain white line icons (no circle behind them), the count under each
         ImageView image = new ImageView(this);
         image.setImageResource(icon);
-        image.setPadding(dp(2), dp(2), dp(2), dp(2));
+        image.setPadding(dp(1), dp(1), dp(1), dp(1));
         image.setImageTintList(ColorStateList.valueOf(Color.WHITE));
         image.setElevation(dp(2));
-        item.addView(image, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        item.addView(image, new LinearLayout.LayoutParams(dp(32), dp(32)));
 
         TextView text = new TextView(this);
         text.setText(label);
         text.setTextColor(Color.WHITE);
-        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         text.setShadowLayer(4, 0, 1, 0x99000000);
         text.setGravity(Gravity.CENTER);
         text.setVisibility(label != null ? View.VISIBLE : View.GONE);
@@ -4502,9 +4570,35 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         container.addView(item, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
+    /** Sound off for every Short (the speaker at the top), until it's switched on again */
+    private static boolean sShortsMuted;
+    private boolean mMutedApplied;
+    /** The playing Short's number of comments (as the comments card got it), for the rail */
+    private String mShortsCommentCount;
+
+    /** Shorts play muted while the speaker is off; anything else always with sound */
+    private void shortsVolumeTick() {
+        com.google.android.exoplayer2.SimpleExoPlayer exo = exoPlayer();
+        boolean mute = mShortsMode && sShortsMuted;
+        if (exo != null && (mute || mMutedApplied)) {
+            float volume = mute ? 0f : 1f;
+            if (exo.getVolume() != volume) {
+                exo.setVolume(volume);
+            }
+            mMutedApplied = mute;
+        }
+        ImageView button = findViewById(R.id.phone_shorts_mute);
+        if (button != null) {
+            button.setImageResource(sShortsMuted ? R.drawable.ic_phone_speaker_off : R.drawable.ic_phone_speaker);
+        }
+    }
+
     private void refreshShorts(Video video) {
         if (mShorts == null || video == null) {
             return;
+        }
+        if (mShortsMode && !isPip()) {
+            PhoneShortsHistory.add(this, video); // History shows it (YouTube's history here leaves Shorts out)
         }
         ((TextView) findViewById(R.id.phone_shorts_title)).setText(video.getTitle());
         ((TextView) findViewById(R.id.phone_shorts_author)).setText(video.getAuthor());
@@ -4527,15 +4621,14 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
             LinearLayout item = (LinearLayout) actions.getChildAt(i);
             int buttonId = (Integer) item.getTag();
             boolean on = getButtonState(buttonId) == PlayerUI.BUTTON_ON;
-            boolean isRating = buttonId == R.id.action_thumbs_up || buttonId == R.id.action_thumbs_down;
-            ((ImageView) item.getChildAt(0)).setImageTintList(ColorStateList.valueOf(
-                    isRating && on ? getResources().getColor(R.color.phone_accent) : Color.WHITE));
             if (buttonId == R.id.action_thumbs_up) {
-                ((TextView) item.getChildAt(1)).setText(
-                        !TextUtils.isEmpty(video.likeCount) ? video.likeCount : getString(R.string.phone_like));
-            } else if (buttonId == R.id.action_thumbs_down) {
-                ((TextView) item.getChildAt(1)).setText(
-                        !TextUtils.isEmpty(video.dislikeCount) ? video.dislikeCount : getString(R.string.phone_dislike));
+                // Liked: the heart filled (white, as the YouTube app)
+                ((ImageView) item.getChildAt(0)).setImageResource(on ? R.drawable.ic_phone_heart_on : R.drawable.ic_phone_heart_o);
+                String likes = shortCount(video.likeCount);
+                ((TextView) item.getChildAt(1)).setText(!TextUtils.isEmpty(likes) ? likes : getString(R.string.phone_like));
+            } else if (buttonId == R.id.action_chat) {
+                ((TextView) item.getChildAt(1)).setText(!TextUtils.isEmpty(mShortsCommentCount) ? mShortsCommentCount
+                        : getString(R.string.phone_comments));
             }
         }
     }
@@ -5069,6 +5162,10 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         card.setVisibility(key != null || live ? View.VISIBLE : View.GONE);
         title.setText(live ? R.string.phone_live_chat : R.string.phone_comments);
         String shown = live ? null : commentsNumber(count);
+        mShortsCommentCount = shown;
+        if (mShortsMode) {
+            refreshShorts(currentVideo());
+        }
         number.setText(shown);
         number.setVisibility(TextUtils.isEmpty(shown) ? View.GONE : View.VISIBLE);
         if (live || key == null) {
@@ -5168,6 +5265,9 @@ public class PhonePlaybackActivity extends PlaybackActivity implements PhonePlay
         }
 
         mControlsTitle.setText(video.getTitle());
+        if (!mShortsMode && !isPip() && video.videoId != null && !video.isLive) {
+            PhoneShortsHistory.addVideo(this, video); // its place in time, for the You page's History row
+        }
         refreshShorts(video);
 
         TextView title = mHeader.findViewById(R.id.phone_player_title);

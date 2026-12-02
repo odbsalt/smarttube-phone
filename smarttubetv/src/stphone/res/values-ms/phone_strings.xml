@@ -371,4 +371,13 @@
     <string name="phone_notify_check_none">Tiada muat naik baharu</string>
     <string name="phone_notify_check_failed">Tidak dapat menyemak sekarang. Cuba lagi nanti.</string>
     <string name="phone_find_failed">Tidak dapat memuatkan sari kata sekarang. Cuba lagi sebentar lagi.</string>
+    <string name="phone_history_search">Cari sejarah tontonan</string>
+    <string name="phone_mute">Bunyi hidup atau mati</string>
+    <string name="phone_history_no_results">Tiada padanan dalam sejarah anda</string>
+    <string name="phone_history_no_shorts">Shorts yang anda tonton dalam StreamTube muncul di sini</string>
+    <string name="phone_history_none">Belum ada yang ditonton</string>
+    <string name="phone_notify_this_week">Minggu ini</string>
+    <string name="phone_notify_older">Lebih lama</string>
+    <string name="phone_notify_turn_off">Matikan pemberitahuan daripada saluran ini</string>
+    <string name="phone_notify_hide">Sembunyikan pemberitahuan ini</string>
 </resources>

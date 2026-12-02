@@ -1072,6 +1072,7 @@ public class PhoneBrowseActivity extends PhoneActivity implements BrowseView, Fe
         hideMessage();
         showProgress(false);
         mAdapter.setFilter(null);
+        mAdapter.setHistory(false);
         mAdapter.setMode(FeedAdapter.MODE_FLAT);
         mAdapter.setHeaderView(mYou.getView());
         mList.scrollToPosition(0);
@@ -1135,7 +1136,8 @@ public class PhoneBrowseActivity extends PhoneActivity implements BrowseView, Fe
         }
         mPageBar.setVisibility(page ? View.VISIBLE : View.GONE);
         if (page) {
-            mPageTitle.setText(mCurrentSection.getTitle());
+            // History has its name large under the bar, as the YouTube app
+            mPageTitle.setText(mCurrentSection.getId() == MediaGroup.TYPE_HISTORY ? null : mCurrentSection.getTitle());
             mAccountHeader.setVisibility(View.GONE);
             findViewById(R.id.phone_settings_button).setVisibility(View.GONE);
             findViewById(R.id.phone_incognito).setVisibility(View.GONE);
@@ -1215,12 +1217,19 @@ public class PhoneBrowseActivity extends PhoneActivity implements BrowseView, Fe
         mLoadedSection = load;
 
         boolean subsFeed = isSubscriptionsFeed() && isSignedIn();
+        boolean history = load == section && section.getId() == MediaGroup.TYPE_HISTORY;
         mAdapter.setFilter(null);
-        mAdapter.setHeaderView(load != section ? mSignInCard : subsFeed ? mSubsHeader.getView() : null);
+        mAdapter.setHistory(history);
+        if (history) {
+            mAdapter.setHistoryOwnShorts(PhoneShortsHistory.list(this));
+            android.util.Log.d("PhoneHistory", "opened");
+        }
+        mAdapter.setHeaderView(load != section ? mSignInCard : subsFeed ? mSubsHeader.getView() : history ? historyHeader() : null);
         if (subsFeed) {
             mSubsHeader.onShown(false);
         }
-        mAdapter.setMode(load != section && load.getType() == BrowseSection.TYPE_ROW ? FeedAdapter.MODE_FEED : modeOf(load));
+        mAdapter.setMode(history ? FeedAdapter.MODE_ROWS
+                : load != section && load.getType() == BrowseSection.TYPE_ROW ? FeedAdapter.MODE_FEED : modeOf(load));
         mList.scrollToPosition(0);
 
         if (load.getType() == BrowseSection.TYPE_ERROR && load.getData() instanceof ErrorFragmentData) {
@@ -1464,12 +1473,151 @@ public class PhoneBrowseActivity extends PhoneActivity implements BrowseView, Fe
             PhoneShortsQueue.rememberHomeShorts(homeShorts);
         }
         mAdapter.update(group);
+        if (isSection(MediaGroup.TYPE_HISTORY)) {
+            android.util.Log.d("PhoneHistory", "group: action " + group.getAction() + ", " + (group.getVideos() != null ? group.getVideos().size() : -1)
+                    + " videos; list now " + mAdapter.getItemCount() + " items, mode " + mAdapter.getMode());
+        }
+        if (isSection(MediaGroup.TYPE_HISTORY) && group.getVideos() != null) {
+            // History's Shorts go to its Shorts shelf: the ones YouTube didn't mark are found by their picture
+            PhoneShortsDetect.mark(this, group.getVideos(), () -> {
+                if (!isFinishing() && isSection(MediaGroup.TYPE_HISTORY)) {
+                    mAdapter.refresh();
+                }
+            });
+        }
         addHomeShortsIfMissing();
         checkScrollEndLater();
         if (group.getVideos() != null && !group.getVideos().isEmpty()) {
             PhoneWarmup.startOnce(); // the first feed is on screen: get YouTube's session ready for the first video
         }
     }
+
+    // region History, as the YouTube app's: its name large, "Search watch history", then All / Videos / Shorts
+
+    private View mHistoryHeader;
+    private android.widget.EditText mHistoryQuery;
+    private LinearLayout mHistoryChips;
+    private int mHistoryKind = FeedAdapter.HISTORY_ALL;
+
+    private View historyHeader() {
+        if (mHistoryHeader == null) {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+
+            TextView title = new TextView(this);
+            title.setText(R.string.phone_you_history);
+            title.setTextColor(getResources().getColor(R.color.phone_text));
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 34);
+            title.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
+            title.setPadding(dp(16), dp(2), dp(16), dp(14));
+            box.addView(title);
+
+            LinearLayout search = new LinearLayout(this);
+            search.setGravity(Gravity.CENTER_VERTICAL);
+            search.setPadding(dp(16), 0, dp(12), 0);
+            search.setBackgroundColor(PhoneTheme.isNight(this) ? 0xFF272727 : 0xFFF2F2F2);
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(R.drawable.ic_phone_search);
+            icon.setImageTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.phone_text_2)));
+            search.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            mHistoryQuery = new android.widget.EditText(this);
+            mHistoryQuery.setHint(R.string.phone_history_search);
+            mHistoryQuery.setHintTextColor(getResources().getColor(R.color.phone_text_2));
+            mHistoryQuery.setTextColor(getResources().getColor(R.color.phone_text));
+            mHistoryQuery.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            mHistoryQuery.setSingleLine(true);
+            mHistoryQuery.setBackground(null);
+            mHistoryQuery.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+            mHistoryQuery.setOnEditorActionListener((v, action, event) -> {
+                hideKeyboard();
+                return true;
+            });
+            mHistoryQuery.addTextChangedListener(new android.text.TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence text, int start, int before, int count) {
+                    applyHistoryQuery();
+                }
+
+                @Override
+                public void afterTextChanged(android.text.Editable text) {
+                }
+            });
+            LinearLayout.LayoutParams queryParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            queryParams.setMarginStart(dp(18));
+            search.addView(mHistoryQuery, queryParams);
+            box.addView(search, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+
+            android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(this);
+            scroll.setHorizontalScrollBarEnabled(false);
+            mHistoryChips = new LinearLayout(this);
+            mHistoryChips.setPadding(dp(16), dp(16), dp(16), dp(10));
+            int[] names = {R.string.phone_filter_all, R.string.phone_filter_videos, R.string.header_shorts};
+            int[] kinds = {FeedAdapter.HISTORY_ALL, FeedAdapter.HISTORY_VIDEOS, FeedAdapter.HISTORY_SHORTS};
+            for (int i = 0; i < names.length; i++) {
+                int kind = kinds[i];
+                TextView chip = new TextView(this);
+                chip.setText(names[i]);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                chip.setGravity(Gravity.CENTER);
+                chip.setPadding(dp(14), 0, dp(14), 0);
+                chip.setTag(kind);
+                chip.setOnClickListener(v -> {
+                    mHistoryKind = kind;
+                    styleHistoryChips();
+                    mAdapter.setHistoryKind(kind);
+                });
+                LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+                chipParams.setMarginEnd(dp(10));
+                mHistoryChips.addView(chip, chipParams);
+            }
+            scroll.addView(mHistoryChips);
+            box.addView(scroll);
+            mHistoryHeader = box;
+        }
+        // Opened again: everything, no words
+        mHistoryKind = FeedAdapter.HISTORY_ALL;
+        if (mHistoryQuery.length() > 0) {
+            mHistoryQuery.setText(null);
+        }
+        styleHistoryChips();
+        return mHistoryHeader;
+    }
+
+    private void styleHistoryChips() {
+        boolean night = PhoneTheme.isNight(this);
+        for (int i = 0; i < mHistoryChips.getChildCount(); i++) {
+            TextView chip = (TextView) mHistoryChips.getChildAt(i);
+            boolean chosen = (int) chip.getTag() == mHistoryKind;
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(8));
+            int on = night ? 0xFFF1F1F1 : 0xFF0F0F0F;
+            int off = night ? 0xFF272727 : 0xFFF2F2F2;
+            bg.setColor(chosen ? on : off);
+            chip.setBackground(bg);
+            chip.setTextColor(chosen ? (night ? 0xFF0F0F0F : 0xFFFFFFFF) : getResources().getColor(R.color.phone_text));
+            chip.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        }
+    }
+
+    /** The words typed: the history's videos and Shorts whose title or channel has them */
+    private void applyHistoryQuery() {
+        String query = mHistoryQuery.getText().toString().trim().toLowerCase(java.util.Locale.getDefault());
+        if (query.isEmpty()) {
+            mAdapter.setFilter(null);
+            return;
+        }
+        mAdapter.setFilter(video -> {
+            String title = video.getTitle() != null ? video.getTitle().toLowerCase(java.util.Locale.getDefault()) : "";
+            String author = video.getAuthor() != null ? video.getAuthor().toLowerCase(java.util.Locale.getDefault()) : "";
+            return title.contains(query) || author.contains(query);
+        });
+    }
+
+    // endregion
 
     /** Id of the Shorts block the app puts in Home (see addHomeShortsIfMissing) */
     private static final int HOME_SHORTS_ID = "phone_home_shorts".hashCode();

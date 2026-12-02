@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A notification, as the YouTube app: picture of the channel, who and what, when, the video's picture, more -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/phone_ripple"
+    android:orientation="horizontal"
+    android:paddingStart="6dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="2dp"
+    android:paddingBottom="10dp">
+
+    <!-- Not seen yet: a small blue dot, as the YouTube app -->
+    <View
+        android:id="@+id/phone_notify_dot"
+        android:layout_width="6dp"
+        android:layout_height="6dp"
+        android:layout_marginTop="17dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/phone_notify_dot" />
+
+    <ImageView
+        android:id="@+id/phone_avatar"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="14dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/phone_notify_who"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/phone_text"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/phone_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/phone_text"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/phone_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:maxLines="1"
+            android:textColor="@color/phone_text_2"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <include
+        layout="@layout/phone_thumb"
+        android:layout_width="126dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp" />
+
+    <ImageView
+        android:id="@+id/phone_more"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginTop="-6dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/phone_more_options"
+        android:padding="8dp"
+        android:src="@drawable/ic_phone_more"
+        android:tint="@color/phone_text" />
+</LinearLayout>

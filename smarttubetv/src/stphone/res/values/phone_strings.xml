@@ -402,4 +402,13 @@
     <string name="phone_notify_check_none">No new uploads</string>
     <string name="phone_notify_check_failed">Couldn\'t check right now. Try again later.</string>
     <string name="phone_find_failed">Couldn\'t load the captions right now. Try again in a moment.</string>
+    <string name="phone_history_search">Search watch history</string>
+    <string name="phone_mute">Sound on or off</string>
+    <string name="phone_history_no_results">No matches in your history</string>
+    <string name="phone_history_no_shorts">Shorts you watch in StreamTube show up here</string>
+    <string name="phone_history_none">Nothing watched yet</string>
+    <string name="phone_notify_this_week">This week</string>
+    <string name="phone_notify_older">Older</string>
+    <string name="phone_notify_turn_off">Turn off notifications from this channel</string>
+    <string name="phone_notify_hide">Hide this notification</string>
 </resources>

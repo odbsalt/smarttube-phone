@@ -1,8 +1,7 @@
-- Videos no longer freeze a minute in — Playback was updated to keep up with YouTube's latest changes, so videos play past the one-minute mark without stopping.
-- Your own Shorts — When you're signed in, the Shorts tab starts with the latest Shorts from channels you subscribe to and grows from them, with more of your subscriptions' Shorts mixed in as you swipe.
-- Shorts on Home — Home now always shows a row of Shorts after the first videos, like the YouTube app (unless you've hidden Shorts from Home in Settings).
-- Comments beside the video in full screen — Like the YouTube app: the comments open on the right, the video keeps playing on the left with a soft glow of its colours around it.
-- Full screen buttons — In full screen, like, dislike, comments, save and share are now right under the seek bar. Comments open beside the video so it keeps playing.
-- Screen stays on — The screen no longer turns off while a video is playing. It goes back to normal when you pause.
-- Search inside a video — Tap the search button under the video and type a word: every moment it's said is listed and marked in yellow on the seek bar. Tap one to jump straight there. It shows on videos that have captions.
-- Notifications for new uploads, Shorts too — New videos, live streams and Shorts from the channels you follow now arrive even when StreamTube is closed, checked every 30 minutes. Shorts can be switched off in Settings › Notifications, where you can also let the check run past battery saving.
+- Smoother Shorts — Swiping through Shorts is faster: the next one is ready before you get there, even when you swipe quickly, and there's no loading spinner.
+- Shorts look like YouTube — A heart with the likes, comments with their count, Save and Share on the side, and a heart when you double tap. A speaker at the top mutes every Short.
+- Your notifications, like YouTube — The Notifications tab shows the same notifications as the YouTube app on your account, with "This week" and "Older", a blue dot on the ones you haven't seen, and ⋮ to share or hide one.
+- History like YouTube — A big title, a search box for your watch history, and All / Videos / Shorts. The Shorts you watch show in a row of tall tiles, and in History on the You page too.
+- Feed like YouTube — Video pictures on Home and in your feeds now go edge to edge.
+- Glow in full screen — In full screen, the black bars beside the video glow softly with its colours.
+- Fixes — No more notifications from YouTube's own channels you never followed, and a video opened from a notification or a link shows its title.

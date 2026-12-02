@@ -1341,6 +1341,23 @@ index c256267..8719908 100644
 +    val contextualInfo: TextItem? // Phone: the comments total next to the title ("24", "2.4K")
  )
 \ No newline at end of file
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediaitem/MediaItemImpl.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediaitem/MediaItemImpl.kt
+index dc178cf..b017226 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediaitem/MediaItemImpl.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/common/models/impl/mediaitem/MediaItemImpl.kt
+@@ -117,7 +117,11 @@ internal class ShortsMediaItem(private val reel: ReelWatchEndpoint?, private val
+ internal class NotificationMediaItem(private val item: NotificationItem): BaseMediaItem() {
+     override val videoIdItem by lazy { item.getVideoId() }
+     override val cardThumbImageUrl by lazy { item.getThumbnails()?.getOptimalResThumbnailUrl() }
+-    override val backgroundThumbImageUrl by lazy { item.getThumbnails()?.getHighResThumbnailUrl() }
++    // Phone: the picture beside the notification (the channel's, or YouTube's), as the YouTube app shows it
++    override val backgroundThumbImageUrl by lazy { item.notificationRenderer?.thumbnail?.getOptimalResThumbnailUrl()
++        ?: item.getThumbnails()?.getHighResThumbnailUrl() }
++    // Phone: not seen yet (the YouTube app's blue dot)
++    override val badgeTextItem by lazy { if (item.notificationRenderer?.read == false) "unread" else null }
+     override val titleItem by lazy { item.getTitle() }
+     override val secondTitleItem by lazy { YouTubeHelper.createInfo(item.getUserName(), item.getPublishedTime()) }
+     val hideNotificationToken: String? by lazy { item.getNotificationToken() }
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextHelper.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextHelper.kt
 index 7692924..600b987 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/next/v2/gen/WatchNextHelper.kt
@@ -1373,6 +1390,20 @@ index 2cad49f..aa95319 100644
      override fun isUpcoming(): Boolean {
          return isUpcomingItem
      }
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/notifications/gen/NotificationsItems.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/notifications/gen/NotificationsItems.kt
+index 37d76c2..e392e91 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/notifications/gen/NotificationsItems.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/notifications/gen/NotificationsItems.kt
+@@ -38,6 +38,7 @@ internal data class NotificationItem(
+         val shortMessage: TextItem?,
+         val sentTimeText: TextItem?,
+         val contextualMenu: MenuWrapper?,
+-        val navigationEndpoint: NavigationEndpointItem?
++        val navigationEndpoint: NavigationEndpointItem?,
++        val read: Boolean? // Phone: false while not seen yet (the blue dot)
+     )
+ }
+\ No newline at end of file
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeCommentsService.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeCommentsService.kt
 index 708c599..fa429de 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeCommentsService.kt

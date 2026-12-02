@@ -378,4 +378,13 @@
     <string name="phone_notify_check_none">Nenhum envio novo</string>
     <string name="phone_notify_check_failed">Não foi possível verificar agora. Tente mais tarde.</string>
     <string name="phone_find_failed">Não foi possível carregar as legendas agora. Tente de novo em instantes.</string>
+    <string name="phone_history_search">Pesquisar no histórico de exibição</string>
+    <string name="phone_mute">Som ligado ou desligado</string>
+    <string name="phone_history_no_results">Nada no seu histórico corresponde</string>
+    <string name="phone_history_no_shorts">Os Shorts que você assistir no StreamTube aparecem aqui</string>
+    <string name="phone_history_none">Nada assistido ainda</string>
+    <string name="phone_notify_this_week">Esta semana</string>
+    <string name="phone_notify_older">Mais antigas</string>
+    <string name="phone_notify_turn_off">Desativar notificações deste canal</string>
+    <string name="phone_notify_hide">Ocultar esta notificação</string>
 </resources>
