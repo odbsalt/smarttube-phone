@@ -450,6 +450,27 @@ public class PhonePlaybackFragment extends PlaybackFragment {
         }
     }
 
+    private Integer mBackgroundBefore;
+
+    /**
+     * Full screen comments: nothing black around the picture, so the ambient glow behind the player shows in the bars
+     * above and below it. Off: the usual black again.
+     */
+    public void setSeeThrough(boolean on) {
+        if (on) {
+            if (mBackgroundBefore == null) {
+                mBackgroundBefore = getBackgroundType();
+                setBackgroundType(BG_NONE);
+            }
+            if (getView() != null) {
+                getView().setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            }
+        } else if (mBackgroundBefore != null) {
+            setBackgroundType(mBackgroundBefore);
+            mBackgroundBefore = null;
+        }
+    }
+
     /** True when the picture is the shared texture (the mini player shows it too) */
     public boolean usesSharedVideo() {
         return mVideoView != null && PhoneVideoSurface.texture() != null;

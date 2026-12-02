@@ -24,7 +24,7 @@ index 4247477..4a7f5da 100644
 +    Observable<Void> deleteCommentObserve(String videoId, String commentId);
  }
 diff --git a/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/ContentService.java b/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/ContentService.java
-index 490fd9c..1e5efbe 100644
+index 490fd9c..7e05d99 100644
 --- a/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/ContentService.java
 +++ b/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/ContentService.java
 @@ -19,6 +19,8 @@ public interface ContentService {
@@ -36,6 +36,18 @@ index 490fd9c..1e5efbe 100644
      MediaGroup getSubscribedChannelsByNewContent();
      MediaGroup getSubscribedChannelsByName();
      MediaGroup getSubscribedChannelsByLastViewed();
+@@ -48,6 +50,11 @@ public interface ContentService {
+     Observable<List<MediaGroup>> getHomeObserve();
+     Observable<List<MediaGroup>> getTrendingObserve();
+     Observable<MediaGroup> getShortsObserve();
++    /**
++     * Phone: the Shorts YouTube plays after this one (as when it's opened in the Shorts player), with the next pages
++     * as an ordinary continuation. A personal feed grows from the Shorts of the user's own channels this way.
++     */
++    Observable<MediaGroup> getShortsFromObserve(String videoId);
+     Observable<List<MediaGroup>> getKidsHomeObserve();
+     Observable<List<MediaGroup>> getSportsObserve();
+     Observable<List<MediaGroup>> getLiveObserve();
 diff --git a/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/data/ChatItem.java b/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/data/ChatItem.java
 index 439ba76..829b096 100644
 --- a/mediaserviceinterfaces/src/main/java/com/liskovsoft/mediaserviceinterfaces/data/ChatItem.java
@@ -92,7 +104,7 @@ index a633990..c5e160c 100644
      String getChannelId();
      String getParams();
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppService.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppService.java
-index 522cb28..df25e52 100644
+index 80664e5..761c9eb 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppService.java
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/AppService.java
 @@ -24,6 +24,7 @@ public class AppService {
@@ -122,7 +134,7 @@ index 522cb28..df25e52 100644
       * Constant used in {@link AuthApi}
       */
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
-index ad4bafa..7862a39 100644
+index ad4bafa..bcf7ffe 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/browse/v2/BrowseService2.kt
 @@ -14,6 +14,8 @@ import com.liskovsoft.youtubeapi.next.v2.gen.getItems
@@ -146,27 +158,73 @@ index ad4bafa..7862a39 100644
      private fun getSubscribedChannelsWeb(): MediaGroup? {
          val options = MediaGroupOptions.create(MediaGroup.TYPE_CHANNEL_UPLOADS)
          val guideResult = mBrowseApi.getGuideResult(PostDataHelper.createQueryWeb(""))
-@@ -143,6 +150,19 @@ internal open class BrowseService2 {
-         return getShortsWeb()
+@@ -140,7 +147,64 @@ internal open class BrowseService2 {
      }
  
+     fun getShorts2(): MediaGroup? {
+-        return getShortsWeb()
++        return getShortsWeb(isSigned())
++    }
++
++    /** Phone: the Shorts feed is the account's own (as in the YouTube app) when signed in; the general one otherwise */
++    private fun isSigned(): Boolean {
++        return try {
++            com.liskovsoft.youtubeapi.service.YouTubeSignInService.instance().isSigned
++        } catch (e: Exception) {
++            false
++        }
++    }
++
++    /** The feed being continued was loaded with the account (its next pages are asked for the same way) */
++    @Volatile private var mShortsAuth = false
++    /** The subscriptions' latest Shorts still to be mixed into the next pages (one after every two of the feed) */
++    private val mPendingSubShorts = java.util.Collections.synchronizedList(mutableListOf<MediaItem?>())
++    /** reel_item_watch params of a Short opened in the Shorts player (its sequence follows it) */
++    private val SEEDED_PARAMS = "CA8%3D"
++
 +    /**
 +     * Phone: just the first Short (one request) so playback starts right away.
 +     * The rest of the feed arrives as an ordinary continuation of this group.
 +     */
 +    fun getShortsFirst(): MediaGroup? {
-+        val firstResult = mBrowseApi.getReelResult(BrowseApiHelper.getReelQuery())
++        // (Signed in, the phone builds a personal feed itself: its channels' Shorts and getShortsFrom)
++        mShortsAuth = false
++        mPendingSubShorts.clear()
++        val first = RetrofitHelper.get(mBrowseApi.getReelResult(BrowseApiHelper.getReelQuery()), false)
 +
-+        return RetrofitHelper.get(firstResult, false)?.let { firstItem ->
++        return first?.let { firstItem ->
 +            ShortsMediaGroup(mutableListOf<MediaItem?>(ShortsMediaItem(null, firstItem)), firstItem.getContinuationToken(),
 +                MediaGroupOptions.create(MediaGroup.TYPE_SHORTS))
 +        }
 +    }
 +
-     private fun getShortsWeb(auth: Boolean = false): MediaGroup? {
-         val firstResult = mBrowseApi.getReelResult(BrowseApiHelper.getReelQuery())
++    /**
++     * Phone: the Shorts that follow this one in the Shorts player (YouTube's sequence for it), first page and next
++     * pages. With the account when signed in, else without.
++     */
++    fun getShortsFrom(videoId: String?): MediaGroup? {
++        if (videoId == null) {
++            return null
++        }
++        val signed = isSigned()
++        var auth = signed
++        var seeded = RetrofitHelper.get(mBrowseApi.getReelResult(BrowseApiHelper.getReelDetailsQuery(AppClient.WEB, videoId, SEEDED_PARAMS)), auth)
++        if (seeded == null && signed) {
++            auth = false
++            seeded = RetrofitHelper.get(mBrowseApi.getReelResult(BrowseApiHelper.getReelDetailsQuery(AppClient.WEB, videoId, SEEDED_PARAMS)), false)
++        }
++        val token = seeded?.getContinuationToken()
++        android.util.Log.d("PhoneShorts", "following $videoId: " + (if (token == null) "none" else if (auth) "yes (account)" else "yes"))
++        if (token == null) {
++            return null
++        }
++        mShortsAuth = auth
++        mPendingSubShorts.clear()
++        return continueShortsWeb(token, auth) ?: if (auth) continueShortsWeb(token, false) else null
+     }
  
-@@ -243,20 +263,25 @@ internal open class BrowseService2 {
+     private fun getShortsWeb(auth: Boolean = false): MediaGroup? {
+@@ -243,20 +307,25 @@ internal open class BrowseService2 {
  
          val continuation = mBrowseApi?.getReelContinuationResult(BrowseApiHelper.getReelContinuationQuery(AppClient.WEB, continuationKey))
  
@@ -201,6 +259,55 @@ index ad4bafa..7862a39 100644
 +            ShortsMediaGroup(result, sequence.getContinuationToken(), MediaGroupOptions.create(MediaGroup.TYPE_SHORTS))
          }
      }
+ 
+@@ -423,7 +492,7 @@ internal open class BrowseService2 {
+ 
+     fun continueGroup(group: MediaGroup?): MediaGroup? {
+         return when (group) {
+-            is ShortsMediaGroup -> continueShortsWeb(group.nextPageKey)
++            is ShortsMediaGroup -> continueShortsPhone(group.nextPageKey)
+             is ShelfSectionMediaGroup -> continueGroupTV(group)
+             is BrowseMediaGroupTV, is MergedMediaGroup -> continueGroupTV(group)
+             is WatchNexContinuationMediaGroup -> continueGroupTV(group)
+@@ -580,6 +649,39 @@ internal open class BrowseService2 {
+         }
+     }
+ 
++    /**
++     * Phone: the feed's next page, asked for as its first one was (with the account when signed in). Into the second
++     * page go the latest Shorts of subscribed channels, one after every two of the feed, as the YouTube app mixes them.
++     */
++    private fun continueShortsPhone(continuationKey: String?): MediaGroup? {
++        val auth = mShortsAuth
++        val page = continueShortsWeb(continuationKey, auth) ?: if (auth) continueShortsWeb(continuationKey, false) else null
++
++        if (page == null || mPendingSubShorts.isEmpty()) {
++            return page
++        }
++
++        val seen = page.mediaItems?.mapNotNull { it?.videoId }?.toMutableSet() ?: mutableSetOf()
++        val merged = mutableListOf<MediaItem?>()
++        page.mediaItems?.forEachIndexed { index, item ->
++            merged.add(item)
++            if (index % 2 == 1) {
++                synchronized(mPendingSubShorts) {
++                    while (mPendingSubShorts.isNotEmpty()) {
++                        val sub = mPendingSubShorts.removeAt(0)
++                        val id = sub?.videoId
++                        if (id != null && seen.add(id)) {
++                            merged.add(sub)
++                            break
++                        }
++                    }
++                }
++            }
++        }
++
++        return ShortsMediaGroup(merged, page.nextPageKey, MediaGroupOptions.create(MediaGroup.TYPE_SHORTS))
++    }
++
+     private fun getSubscribedShortsWeb(): List<MediaItem?>? {
+         val browseResult = mBrowseApi.getBrowseResult(BrowseApiHelper.getSubscriptionsQuery(AppClient.WEB))
  
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/chat/LiveChatWriter.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/chat/LiveChatWriter.kt
 new file mode 100644
@@ -1320,10 +1427,10 @@ index 708c599..fa429de 100644
  }
 \ No newline at end of file
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
-index 1bfecfd..ebda1d6 100644
+index e6061e2..b96fbab 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/YouTubeContentService.java
-@@ -143,6 +143,13 @@ class YouTubeContentService implements ContentService {
+@@ -132,6 +132,13 @@ class YouTubeContentService implements ContentService {
          return getBrowseService2().getSubscribedChannels();
      }
  
@@ -1337,7 +1444,7 @@ index 1bfecfd..ebda1d6 100644
      @Override
      public MediaGroup getSubscribedChannelsByNewContent() {
          checkSigned();
-@@ -295,14 +302,18 @@ class YouTubeContentService implements ContentService {
+@@ -284,14 +291,27 @@ class YouTubeContentService implements ContentService {
  
              //emitGroup(emitter, getBrowseService2().getShorts());
  
@@ -1359,6 +1466,15 @@ index 1bfecfd..ebda1d6 100644
              }
 +
 +            emitGroup(emitter, shorts);
++        });
++    }
++
++    @Override
++    public Observable<MediaGroup> getShortsFromObserve(String videoId) {
++        return RxHelper.create(emitter -> {
++            checkSigned();
++
++            emitGroup(emitter, getBrowseService2().getShortsFrom(videoId));
          });
      }
  
@@ -1432,18 +1548,18 @@ index 69c0a61..9c51dfb 100644
      public Observable<MediaItemFormatInfo> getFormatInfoObserve(MediaItem item) {
          return RxHelper.fromCallable(() -> getFormatInfo(item));
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/data/YouTubeMediaItemFormatInfo.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/data/YouTubeMediaItemFormatInfo.java
-index c470585..493dc71 100644
+index 2c89758..8427688 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/data/YouTubeMediaItemFormatInfo.java
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/data/YouTubeMediaItemFormatInfo.java
-@@ -49,6 +49,7 @@ public class YouTubeMediaItemFormatInfo implements MediaItemFormatInfo {
+@@ -54,6 +54,7 @@ public class YouTubeMediaItemFormatInfo implements MediaItemFormatInfo {
      private String mVisitorMonitoringData; // used in tracking
      private String mOfParam; // used in tracking
      private String mStoryboardSpec;
 +    private boolean mStoryboardFetched;
      private boolean mIsUnplayable;
+     private String mPlayabilityReason;
      private String mPlayabilityStatus;
-     private String mStartTimestamp;
-@@ -343,6 +344,16 @@ public class YouTubeMediaItemFormatInfo implements MediaItemFormatInfo {
+@@ -364,6 +365,16 @@ public class YouTubeMediaItemFormatInfo implements MediaItemFormatInfo {
  
      @Override
      public MediaItemStoryboard createStoryboard() {
@@ -1461,37 +1577,67 @@ index c470585..493dc71 100644
              return null;
          }
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/FormatInfoWrapper.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/FormatInfoWrapper.kt
-index e3be953..41f4f25 100644
+index d97984c..192db61 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/FormatInfoWrapper.kt
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/FormatInfoWrapper.kt
-@@ -13,6 +13,9 @@ import com.liskovsoft.youtubeapi.videoinfo.V2.VideoInfoService
- 
+@@ -15,6 +15,9 @@ import com.liskovsoft.youtubeapi.videoinfo.V2.VideoInfoService
  internal object FormatInfoWrapper {
+     private enum class ProviderType { INNERTUBE, LEGACY }
      private var mCachedFormatInfo: MediaItemFormatInfo? = null
 +    /** Phone: infos fetched ahead of time (the next Shorts), newest last; at most PRELOAD_SLOTS */
 +    private val mPreloaded = LinkedHashMap<String, MediaItemFormatInfo>()
 +    private const val PRELOAD_SLOTS = 4
-     private var mTryInnertubeFirst: Boolean = false
-     private val mInnertubeResult = object { var isUnplayable: Boolean = false; var client: AppClient? = null }
-     private val mInnertubeProvider: (String, String?) -> MediaItemFormatInfo? =
-@@ -34,6 +37,13 @@ internal object FormatInfoWrapper {
+     private val mInnertubeProvider: (AppClient, String, String?) -> MediaItemFormatInfo? =
+         { client, videoId, clickTrackingParams -> getFormatInfoInnertube(client, videoId, clickTrackingParams) }
+     private val mLegacyProvider: (AppClient, String, String?) -> MediaItemFormatInfo? =
+@@ -49,29 +52,82 @@ internal object FormatInfoWrapper {
  
          try {
              synchronized(lock) {
+-                //videoId = "K04WmBtVsOs"; // the testing video: Memories of Memories
 +                takePreloadedFormatInfo(videoId)?.let {
 +                    // Same as a fresh info: its own nonce (history), then the usual cache
 +                    AppService.instance().resetClientPlaybackNonce()
++                    mIsUnplayable = false
 +                    setCachedFormatInfo(it, clickTrackingParams)
 +                    return it
 +                }
-+
-                 return selectPlaybackFormatInfo(videoId, clickTrackingParams)
-             }
-         } finally {
-@@ -41,6 +51,45 @@ internal object FormatInfoWrapper {
-         }
-     }
  
+-                val cachedFormatInfo = getCachedFormatInfo(videoId)
++                return selectPlaybackFormatInfo(videoId, clickTrackingParams)
++            }
++        } finally {
++            ReloadPlaybackGate.reset(videoId)
++        }
++    }
+ 
+-                if (cachedFormatInfo != null) {
+-                    return cachedFormatInfo
+-                }
++    private fun selectPlaybackFormatInfo(videoId: String, clickTrackingParams: String?): MediaItemFormatInfo? {
++        //videoId = "K04WmBtVsOs"; // the testing video: Memories of Memories
++
++        val cachedFormatInfo = getCachedFormatInfo(videoId)
++
++        if (cachedFormatInfo != null) {
++            return cachedFormatInfo
++        }
++
++        checkSigned()
+ 
+-                checkSigned()
++        val formatInfo = firstPlayable(videoId, clickTrackingParams)
+ 
+-                val formatInfo = firstPlayable(videoId, clickTrackingParams)
++        mIsUnplayable = formatInfo?.isUnplayable ?: true
+ 
+-                mIsUnplayable = formatInfo?.isUnplayable ?: true
++        setCachedFormatInfo(formatInfo, clickTrackingParams)
+ 
+-                setCachedFormatInfo(formatInfo, clickTrackingParams)
++        return formatInfo
++    }
++
 +    /**
 +     * Fetches a video's info ahead of time (the phone's next Short), so opening it doesn't wait for the network.
 +     * The playing video isn't disturbed: its cached info and its playback nonce (watch history) stay as they are.
@@ -1500,12 +1646,14 @@ index e3be953..41f4f25 100644
 +    fun preloadFormatInfo(videoId: String?): MediaItemFormatInfo? {
 +        if (videoId == null)
 +            return null
-+
+ 
+-                return formatInfo
 +        synchronized(lock) {
 +            getCachedFormatInfo(videoId)?.let { return it }
 +            mPreloaded[videoId]?.takeIf { it.isCacheActual() }?.let { return it }
 +
 +            val playing = mCachedFormatInfo
++            val playingUnplayable = mIsUnplayable
 +            AppService.instance().setKeepClientPlaybackNonce(true)
 +            try {
 +                mCachedFormatInfo = null
@@ -1521,10 +1669,13 @@ index e3be953..41f4f25 100644
 +            } finally {
 +                AppService.instance().setKeepClientPlaybackNonce(false)
 +                mCachedFormatInfo = playing
-+            }
-+        }
-+    }
-+
++                mIsUnplayable = playingUnplayable
+             }
+-        } finally {
+-            ReloadPlaybackGate.reset(videoId)
+         }
+     }
+ 
 +    private fun takePreloadedFormatInfo(videoId: String): MediaItemFormatInfo? {
 +        val preloaded = mPreloaded.remove(videoId) ?: return null
 +
@@ -1533,8 +1684,16 @@ index e3be953..41f4f25 100644
 +
      @JvmStatic
      fun switchNextClient(force: Boolean) {
-         if (mTryInnertubeFirst && !mInnertubeResult.isUnplayable) {
-@@ -63,6 +112,7 @@ internal object FormatInfoWrapper {
+         // Try to reset pot cache for the last video
+@@ -85,6 +141,7 @@ internal object FormatInfoWrapper {
+ 
+     @JvmStatic
+     fun resetClient() {
++        mPreloaded.clear()
+         resetClientInt()
+         PoTokenGate.resetCache()
+     }
+@@ -92,6 +149,7 @@ internal object FormatInfoWrapper {
      @JvmStatic
      fun invalidateCache() {
          mCachedFormatInfo = null
@@ -1542,14 +1701,22 @@ index e3be953..41f4f25 100644
      }
  
      @JvmStatic
+@@ -238,4 +296,4 @@ internal object FormatInfoWrapper {
+         mActualClient = client
+         persistClient()
+     }
+-}
+\ No newline at end of file
++}
+\ No newline at end of file
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/videoinfo/V2/VideoInfoService.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/videoinfo/V2/VideoInfoService.java
-index 29e7de1..6f18421 100644
+index 2d3ac9b..61f22b0 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/videoinfo/V2/VideoInfoService.java
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/videoinfo/V2/VideoInfoService.java
-@@ -47,6 +47,14 @@ public class VideoInfoService extends VideoInfoServiceBase {
-             //AppClient.TV_SIMPLY, // hangs?
-             //AppClient.ANDROID_SDK_LESS, // doesn't require pot (hangs on Cronet!)
-     };
+@@ -26,6 +26,14 @@ public class VideoInfoService extends VideoInfoServiceBase {
+     private static final AppClient WEB_CLIENT = AppClient.WEB_EMBED;
+     private static VideoInfoService sInstance;
+     private final VideoInfoApi mVideoInfoApi;
 +    /**
 +     * Phone downloads: clients whose answers carry direct file links for the separate video and audio files (the TV
 +     * clients answer with SABR streaming only, which has no file to save).
@@ -1558,10 +1725,10 @@ index 29e7de1..6f18421 100644
 +            AppClient.VISIONOS,
 +            AppClient.ANDROID_VR,
 +    };
-     @Nullable
-     private AppClient mActualClient = null;
-     @Nullable
-@@ -59,6 +67,31 @@ public class VideoInfoService extends VideoInfoServiceBase {
+     private boolean mUseAuth;
+     private List<TranslationLanguage> mCachedTranslationLanguages;
+     private boolean mIsRestrictedVideosAllowed = true;
+@@ -34,6 +42,31 @@ public class VideoInfoService extends VideoInfoServiceBase {
          mVideoInfoApi = RetrofitHelper.create(VideoInfoApi.class);
      }
  
@@ -1593,7 +1760,7 @@ index 29e7de1..6f18421 100644
      public static VideoInfoService instance() {
          if (sInstance == null) {
              sInstance = new VideoInfoService();
-@@ -94,6 +127,52 @@ public class VideoInfoService extends VideoInfoServiceBase {
+@@ -64,6 +97,52 @@ public class VideoInfoService extends VideoInfoServiceBase {
          return result;
      }
  
@@ -1646,7 +1813,7 @@ index 29e7de1..6f18421 100644
      public VideoInfo getAuthVideoInfo(String videoId, String clickTrackingParams) {
          if (videoId == null) {
              return null;
-@@ -245,14 +324,15 @@ public class VideoInfoService extends VideoInfoServiceBase {
+@@ -168,14 +247,15 @@ public class VideoInfoService extends VideoInfoServiceBase {
  
          boolean oldUseAuth = mUseAuth;
  

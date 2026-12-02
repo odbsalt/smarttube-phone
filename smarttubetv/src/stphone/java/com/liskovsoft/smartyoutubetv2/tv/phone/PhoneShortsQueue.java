@@ -29,6 +29,7 @@ final class PhoneShortsQueue {
 
     static synchronized void set(VideoGroup group) {
         sFromSearch = false;
+        sPending.clear();
         sVideos.clear();
         sFeed = null;
         sResumeIndex = 0;
@@ -62,6 +63,7 @@ final class PhoneShortsQueue {
 
     /** Exactly these Shorts */
     static synchronized void setOnly(List<Video> videos) {
+        sPending.clear();
         sVideos.clear();
         sFeed = null;
         sResumeIndex = 0;
@@ -110,10 +112,134 @@ final class PhoneShortsQueue {
         if (onReady != null) {
             sWaiting.add(onReady);
         }
-        if (sLoad != null && !sLoad.isDisposed()) {
+        if (sLoad != null && !sLoad.isDisposed() || sPersonalLoading) {
             return; // already on its way
         }
         android.content.Context app = context.getApplicationContext();
+        boolean signed = false;
+        try {
+            signed = com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance().getSignInService().isSigned();
+        } catch (Throwable e) {
+            // the general feed then
+        }
+        if (signed) {
+            preloadPersonal(app);
+            return;
+        }
+        preloadGeneral(app);
+    }
+
+    // region Personal Shorts (signed in)
+
+    /** Shorts the user's own Home feed showed: also starting points of the personal feed */
+    private static final List<Video> sHomeShorts = new ArrayList<>();
+    /** Personal Shorts still to be mixed in as the feed's pages come (one after every two) */
+    private static final List<Video> sPending = new ArrayList<>();
+    private static boolean sPersonalLoading;
+
+    /** Shorts seen in the Home feed (the account's own recommendations) */
+    static synchronized void rememberHomeShorts(List<Video> videos) {
+        if (videos == null) {
+            return;
+        }
+        for (Video video : videos) {
+            if (video != null && video.videoId != null && video.isShorts && indexOf(sHomeShorts, video) < 0) {
+                sHomeShorts.add(0, video);
+            }
+        }
+        while (sHomeShorts.size() > 30) {
+            sHomeShorts.remove(sHomeShorts.size() - 1);
+        }
+    }
+
+    /**
+     * Signed in: the subscribed channels' latest Shorts and the Shorts from the user's Home feed, the newest of them
+     * first, then the Shorts YouTube plays after it (its Shorts player sequence), with the rest of the user's mixed
+     * in as it goes. YouTube's general "Shorts" feed doesn't follow the account, so it's only the last resort.
+     */
+    private static void preloadPersonal(android.content.Context app) {
+        sPersonalLoading = true;
+        new Thread(() -> {
+            List<Video> seeds = new ArrayList<>(PhoneNewVideos.subscriptionShorts(app));
+            synchronized (PhoneShortsQueue.class) {
+                // Home's Shorts between the subscriptions' (one after every two), so both kinds show early
+                int at = 2;
+                for (Video video : sHomeShorts) {
+                    if (indexOf(seeds, video) < 0) {
+                        seeds.add(Math.min(at, seeds.size()), video);
+                        at += 3;
+                    }
+                }
+            }
+            android.util.Log.d("PhoneShorts", "personal: " + seeds.size() + " of the user's own Shorts");
+            if (seeds.isEmpty()) {
+                synchronized (PhoneShortsQueue.class) {
+                    sPersonalLoading = false;
+                    preloadGeneral(app);
+                }
+                return;
+            }
+            Video first = seeds.get(0);
+            List<Video> rest = new ArrayList<>(seeds.subList(1, seeds.size()));
+            com.liskovsoft.mediaserviceinterfaces.data.MediaGroup feed = null;
+            try {
+                feed = com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance().getContentService()
+                        .getShortsFromObserve(first.videoId).blockingFirst(null);
+            } catch (Throwable e) {
+                android.util.Log.d("PhoneShorts", "personal: following failed: " + e);
+            }
+            synchronized (PhoneShortsQueue.class) {
+                sPersonalLoading = false;
+                sFromSearch = false;
+                sVideos.clear();
+                sPending.clear();
+                sResumeIndex = 0;
+                sVideos.add(first);
+                sPending.addAll(rest);
+                if (feed != null && feed.getMediaItems() != null) {
+                    sFeed = feed;
+                    appendFeed(feed);
+                } else {
+                    // No sequence from YouTube: the user's own Shorts alone, then the general feed after them
+                    sVideos.addAll(sPending);
+                    sPending.clear();
+                    sFeed = null;
+                }
+                sLoadedAt = System.currentTimeMillis();
+                if (sFeed == null) {
+                    preloadGeneralAfter(app);
+                    return;
+                }
+                warmUp(app);
+                if (sVideos.size() < 6) {
+                    loadMore();
+                }
+            }
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(PhoneShortsQueue::notifyWaiting);
+        }, "shorts-personal").start();
+    }
+
+    /** The general feed, added after the Shorts already in the queue (the user's own stay first) */
+    private static void preloadGeneralAfter(android.content.Context app) {
+        sLoad = com.liskovsoft.sharedutils.rx.RxHelper.execute(
+                com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance().getContentService().getShortsObserve(),
+                feed -> {
+                    synchronized (PhoneShortsQueue.class) {
+                        if (feed != null && feed.getMediaItems() != null) {
+                            sFeed = feed;
+                            sLoadedAt = System.currentTimeMillis();
+                            appendFeed(feed);
+                            warmUp(app);
+                        }
+                    }
+                    notifyWaiting();
+                },
+                error -> notifyWaiting());
+    }
+
+    // endregion
+
+    private static void preloadGeneral(android.content.Context app) {
         sLoad = com.liskovsoft.sharedutils.rx.RxHelper.execute(
                 com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance().getContentService().getShortsObserve(),
                 feed -> {
@@ -172,6 +298,7 @@ final class PhoneShortsQueue {
     }
 
     private static void appendFeed(com.liskovsoft.mediaserviceinterfaces.data.MediaGroup feed) {
+        int added = 0;
         for (com.liskovsoft.mediaserviceinterfaces.data.MediaItem item : feed.getMediaItems()) {
             if (item == null || item.getVideoId() == null) {
                 continue;
@@ -180,6 +307,15 @@ final class PhoneShortsQueue {
             video.isShorts = true;
             if (indexOf(sVideos, video) < 0) {
                 sVideos.add(video);
+                added++;
+                // One of the user's own Shorts after every two of the feed (signed in)
+                while (added % 2 == 0 && !sPending.isEmpty()) {
+                    Video own = sPending.remove(0);
+                    if (indexOf(sVideos, own) < 0) {
+                        sVideos.add(own);
+                        break;
+                    }
+                }
             }
         }
     }

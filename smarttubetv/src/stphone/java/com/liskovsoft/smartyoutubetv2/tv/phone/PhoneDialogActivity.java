@@ -104,6 +104,9 @@ public class PhoneDialogActivity extends MotherActivity implements AppDialogView
     private boolean mIsDelegated;
     private boolean mIsFinishing;
     private int mId;
+    /** Full screen: the comments are a panel at the right, the video beside it (as the YouTube app) */
+    private boolean mSide;
+    private LinearLayout mChips;
 
     @Override
     protected void attachBaseContext(android.content.Context context) {
@@ -188,7 +191,11 @@ public class PhoneDialogActivity extends MotherActivity implements AppDialogView
         PhoneTheme.apply(this);
         PhoneUi.applyPhoneDensity(this);
         mIsPaused = false;
-        showSystemBars();
+        if (mSide) {
+            hideSystemBars();
+        } else {
+            showSystemBars();
+        }
     }
 
     @Override
@@ -200,6 +207,9 @@ public class PhoneDialogActivity extends MotherActivity implements AppDialogView
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (mSide) {
+            PhonePlaybackActivity.setSidePanel(0); // the video takes the whole screen again
+        }
         if (!mIsDelegated && mPresenter.getView() == this) {
             mPresenter.onViewDestroyed();
         }
@@ -302,6 +312,9 @@ public class PhoneDialogActivity extends MotherActivity implements AppDialogView
             return;
         }
         mIsFinishing = true;
+        if (mSide) {
+            PhonePlaybackActivity.setSidePanel(0); // at once, not when the screen is gone
+        }
         for (Page page : mStack) {
             if (page.comments != null) {
                 page.comments.finish();
@@ -460,6 +473,12 @@ public class PhoneDialogActivity extends MotherActivity implements AppDialogView
         mTitle.setText(page.title);
         mTitle.setVisibility(TextUtils.isEmpty(page.title) ? View.INVISIBLE : View.VISIBLE);
         mBack.setVisibility(mStack.size() > 1 ? View.VISIBLE : View.GONE);
+        if (page.comments != null && !mSide) {
+            int sideWidth = PhonePlaybackActivity.sideSheetWidth();
+            if (sideWidth > 0) {
+                enterSide(sideWidth);
+            }
+        }
         renderCommentsHeader(page);
         renderComposer(page);
         if (page.comments != null) {
@@ -481,7 +500,7 @@ public class PhoneDialogActivity extends MotherActivity implements AppDialogView
         View sheet = findViewById(R.id.phone_sheet);
         android.widget.FrameLayout.LayoutParams sheetParams = (android.widget.FrameLayout.LayoutParams) sheet.getLayoutParams();
         int screen = android.content.res.Resources.getSystem().getDisplayMetrics().heightPixels;
-        int height = !fill ? ViewGroup.LayoutParams.WRAP_CONTENT
+        int height = mSide ? ViewGroup.LayoutParams.MATCH_PARENT : !fill ? ViewGroup.LayoutParams.WRAP_CONTENT
                 : mVideoLimit > 0 ? ViewGroup.LayoutParams.MATCH_PARENT : (int) (screen * 0.8f);
         if (sheetParams.height != height) {
             sheetParams.height = height;
@@ -506,11 +525,148 @@ public class PhoneDialogActivity extends MotherActivity implements AppDialogView
         mCount.setText(count);
         mCount.setVisibility(TextUtils.isEmpty(count) ? View.GONE : View.VISIBLE);
         boolean sortable = receiver != null && receiver.canSortByNewest();
-        mSort.setVisibility(sortable ? View.VISIBLE : View.GONE);
+        mSort.setVisibility(sortable && !mSide ? View.VISIBLE : View.GONE);
         if (sortable) {
             mSortLabel.setText(receiver.isSortedByNewest() ? R.string.phone_comments_newest : R.string.phone_comments_top);
         }
+        if (mChips != null) {
+            // Full screen: Top and Newest as two chips under the title, the chosen one light
+            mChips.setVisibility(sortable ? View.VISIBLE : View.GONE);
+            if (sortable) {
+                boolean newest = receiver.isSortedByNewest();
+                styleChip((TextView) mChips.getChildAt(0), !newest);
+                styleChip((TextView) mChips.getChildAt(1), newest);
+            }
+        }
     }
+
+    // region Full screen: the comments beside the video
+
+    /**
+     * As the YouTube app in full screen: the comments take the right of the screen from top to bottom (rounded on
+     * the video's side), the video plays on at the left with its controls, and a tap there reaches the player.
+     */
+    private void enterSide(int width) {
+        mSide = true;
+        float density = getResources().getDisplayMetrics().density;
+
+        Window window = getWindow();
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL); // touches left of the panel go to the player
+        window.setLayout(width, ViewGroup.LayoutParams.MATCH_PARENT);
+        window.setGravity(android.view.Gravity.END);
+        hideSystemBars();
+
+        View root = findViewById(R.id.phone_dialog_root);
+        root.setPadding(0, 0, 0, 0);
+        root.setOnClickListener(null);
+        root.setOnApplyWindowInsetsListener(null);
+
+        PhoneSheetLayout sheet = findViewById(R.id.phone_sheet);
+        sheet.setOnDismiss(null); // no swipe down: it closes with its X (or Back)
+        android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) sheet.getLayoutParams();
+        params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        params.height = ViewGroup.LayoutParams.MATCH_PARENT;
+        params.gravity = android.view.Gravity.FILL;
+        sheet.setLayoutParams(params);
+        sheet.setPadding(0, 0, 0, (int) (6 * density));
+        float r = 18 * density;
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        background.setColor(Color.BLACK);
+        background.setCornerRadii(new float[] {r, r, 0, 0, 0, 0, r, r}); // rounded where it meets the video
+        sheet.setBackground(background);
+        if (sheet.getChildCount() > 0) {
+            sheet.getChildAt(0).setVisibility(View.GONE); // the drag handle
+        }
+        mListFrame.setMaxScreenFraction(1f);
+
+        // The title larger, and an X to close at the end of the header
+        mTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22);
+        mCount.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+        LinearLayout header = findViewById(R.id.phone_sheet_header);
+        header.setMinimumHeight((int) (60 * density));
+        header.setPadding(header.getPaddingLeft(), (int) (8 * density), (int) (6 * density), 0);
+        ImageView close = new ImageView(this);
+        close.setImageResource(R.drawable.ic_phone_close);
+        close.setImageTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.phone_text)));
+        close.setPadding((int) (11 * density), (int) (11 * density), (int) (11 * density), (int) (11 * density));
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
+        close.setBackgroundResource(ripple.resourceId);
+        close.setContentDescription(getString(R.string.phone_close));
+        close.setOnClickListener(v -> finish());
+        header.addView(close, new LinearLayout.LayoutParams((int) (46 * density), (int) (46 * density)));
+
+        // Top / Newest chips under the header
+        mChips = new LinearLayout(this);
+        mChips.setOrientation(LinearLayout.HORIZONTAL);
+        mChips.setPadding((int) (16 * density), (int) (4 * density), (int) (16 * density), (int) (12 * density));
+        mChips.addView(chip(R.string.phone_comments_top, false));
+        mChips.addView(chip(R.string.phone_comments_newest, true));
+        sheet.addView(mChips, sheet.indexOfChild(header) + 1, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // The comment bar: just the field and send, the whole width (no picture: the panel is narrow)
+        mComposerAvatar.setVisibility(View.GONE);
+        mComposerInput.setMaxLines(3);
+
+        PhonePlaybackActivity.setSidePanel(width);
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (mSide && newConfig.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            finish(); // out of full screen: the panel was made for it (open the comments again for the sheet)
+        }
+    }
+
+        private TextView chip(int text, boolean newest) {
+        float density = getResources().getDisplayMetrics().density;
+        TextView chip = new TextView(this);
+        chip.setText(text);
+        chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+        chip.setGravity(android.view.Gravity.CENTER);
+        chip.setPadding((int) (14 * density), 0, (int) (14 * density), 0);
+        chip.setOnClickListener(v -> {
+            Page page = currentPage();
+            if (page != null && page.comments != null && page.comments.receiver instanceof AbstractCommentsReceiver) {
+                setCommentsOrder(page, newest);
+            }
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (34 * density));
+        params.setMarginEnd((int) (10 * density));
+        chip.setLayoutParams(params);
+        return chip;
+    }
+
+    private void styleChip(TextView chip, boolean chosen) {
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        background.setCornerRadius(8 * getResources().getDisplayMetrics().density);
+        background.setColor(chosen ? 0xFFF1F1F1 : 0xFF272727);
+        chip.setBackground(background);
+        chip.setTextColor(chosen ? 0xFF0F0F0F : 0xFFF1F1F1);
+        chip.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideSystemBars() {
+        Window window = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    // endregion
 
     // region Writing comments
 
@@ -530,6 +686,7 @@ public class PhoneDialogActivity extends MotherActivity implements AppDialogView
             return;
         }
         mComposer.setVisibility(View.VISIBLE);
+        mComposerAvatar.setVisibility(mSide ? View.GONE : View.VISIBLE);
         com.liskovsoft.mediaserviceinterfaces.oauth.Account account =
                 com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().getSelectedAccount();
         boolean signedIn = account != null && !account.isEmpty();

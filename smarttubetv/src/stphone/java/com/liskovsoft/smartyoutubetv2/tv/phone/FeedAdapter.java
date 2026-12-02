@@ -349,6 +349,31 @@ public class FeedAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         rebuild();
     }
 
+    /** Home: whether a Shorts block is in the feed (YouTube's own, or the one the app put in) */
+    public boolean hasShortsGroup() {
+        for (Group g : mGroups) {
+            if (g.ref.isShorts()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public int groupCount() {
+        return mGroups.size();
+    }
+
+    /** Home: a group of the app's own put at a place in the feed (the Shorts block when YouTube left it out) */
+    public void insertGroup(VideoGroup group, int index) {
+        if (group == null || group.getVideos() == null || group.getVideos().isEmpty() || findGroup(group) != null) {
+            return;
+        }
+        Group newGroup = new Group(group);
+        newGroup.videos.addAll(withoutExcluded(group.getVideos()));
+        mGroups.add(Math.max(0, Math.min(index, mGroups.size())), newGroup);
+        rebuild();
+    }
+
     /**
      * The video whose group should be continued when the vertical list reaches its end.
      */

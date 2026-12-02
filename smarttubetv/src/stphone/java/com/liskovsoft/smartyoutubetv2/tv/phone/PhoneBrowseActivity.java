@@ -199,6 +199,9 @@ public class PhoneBrowseActivity extends PhoneActivity implements BrowseView, Fe
         if (mFeedPreview != null) {
             mFeedPreview.onResume();
         }
+        if (!mIsFirstResume && isSettingsPage()) {
+            refreshSettingsRows(); // back from Android's settings (battery, notifications): the rows show what's now
+        }
         if (mTabStyle != PhoneTweaks.tabStyle(this)) {
             applyTabStyle(); // changed in Customize
         }
@@ -1448,11 +1451,70 @@ public class PhoneBrowseActivity extends PhoneActivity implements BrowseView, Fe
             return;
         }
 
+        if (isHomeFeed() && group.getVideos() != null) {
+            // The account's own Home Shorts: starting points of the personal Shorts feed
+            List<Video> homeShorts = new ArrayList<>();
+            boolean shelf = group.isShorts();
+            for (Video video : group.getVideos()) {
+                if (video != null && (shelf || video.isShorts)) {
+                    video.isShorts = true;
+                    homeShorts.add(video);
+                }
+            }
+            PhoneShortsQueue.rememberHomeShorts(homeShorts);
+        }
         mAdapter.update(group);
+        addHomeShortsIfMissing();
         checkScrollEndLater();
         if (group.getVideos() != null && !group.getVideos().isEmpty()) {
             PhoneWarmup.startOnce(); // the first feed is on screen: get YouTube's session ready for the first video
         }
+    }
+
+    /** Id of the Shorts block the app puts in Home (see addHomeShortsIfMissing) */
+    private static final int HOME_SHORTS_ID = "phone_home_shorts".hashCode();
+    private static final int HOME_SHORTS_COUNT = 8;
+    private static final int HOME_SHORTS_AFTER = 1; // after the first row of videos, as in the YouTube app
+
+    /**
+     * Home: YouTube's answer has a Shorts shelf only now and then (#94). When the first rows came without one, a block
+     * of Shorts from the Shorts feed (loaded ahead anyway, for the Shorts tab) goes in after the first row. Not when
+     * Shorts are hidden from Home in Settings.
+     */
+    private void addHomeShortsIfMissing() {
+        if (!isHomeFeed() || mAdapter.groupCount() < 2 || mAdapter.hasShortsGroup()) {
+            return;
+        }
+        com.liskovsoft.youtubeapi.service.internal.MediaServiceData data = com.liskovsoft.youtubeapi.service.internal.MediaServiceData.instance();
+        if (data.isContentHidden(com.liskovsoft.youtubeapi.service.internal.MediaServiceData.CONTENT_SHORTS_HOME)) {
+            return;
+        }
+        PhoneShortsQueue.preload(this, () -> runOnUiThread(() -> {
+            if (isFinishing() || !isHomeFeed() || mAdapter.hasShortsGroup()) {
+                return;
+            }
+            List<Video> shorts = new ArrayList<>();
+            for (Video video : PhoneShortsQueue.videos()) {
+                if (video != null && video.videoId != null) {
+                    video.isShorts = true;
+                    shorts.add(video);
+                    if (shorts.size() >= HOME_SHORTS_COUNT) {
+                        break;
+                    }
+                }
+            }
+            if (shorts.size() < 2) {
+                return;
+            }
+            VideoGroup block = VideoGroup.from(shorts, null, -1);
+            block.setId(HOME_SHORTS_ID);
+            block.setTitle(getString(R.string.header_shorts));
+            mAdapter.insertGroup(block, HOME_SHORTS_AFTER);
+        }));
+    }
+
+    private boolean isHomeFeed() {
+        return !mYouDashboard && mSubsChannelGroup == null && isSection(MediaGroup.TYPE_HOME);
     }
 
     @Override
@@ -1631,8 +1693,19 @@ public class PhoneBrowseActivity extends PhoneActivity implements BrowseView, Fe
             refreshSettingsRows();
         }));
         if (PhoneNewVideos.isEnabled(this)) {
+            items.add(PhoneSetting.toggle(getString(R.string.phone_notify_shorts), PhoneNewVideos.isShortsOn(this), R.drawable.ic_phone_shorts, () -> {
+                PhoneNewVideos.setShortsOn(this, !PhoneNewVideos.isShortsOn(this));
+                refreshSettingsRows();
+            }).summary(getString(R.string.phone_notify_shorts_summary)));
             items.add(PhoneSetting.row(getString(R.string.phone_channel_notifications), R.drawable.ic_phone_bell_on,
                     () -> PhoneChannelBells.show(this)).summary(getString(R.string.phone_channel_notifications_summary)));
+            // The check runs while the app is closed only if Android's battery saving lets it
+            boolean free = PhoneNewVideos.isUnrestricted(this);
+            items.add(PhoneSetting.value(getString(R.string.phone_notify_background),
+                    getString(free ? R.string.phone_notify_background_on : R.string.phone_notify_background_off),
+                    R.drawable.ic_phone_update, () -> PhoneNewVideos.askUnrestricted(this))
+                    .summary(getString(R.string.phone_notify_background_summary)));
+            items.add(PhoneSetting.row(getString(R.string.phone_notify_check_now), R.drawable.ic_phone_search, this::checkNewVideosNow));
         }
 
         // What's shown: skipping sponsors, better titles, search
@@ -1670,6 +1743,29 @@ public class PhoneBrowseActivity extends PhoneActivity implements BrowseView, Fe
             }
         }
         return items;
+    }
+
+    /** Settings › Notifications › Check now: the background check, right away (and its result) */
+    private void checkNewVideosNow() {
+        android.widget.Toast.makeText(this, R.string.phone_notify_checking, android.widget.Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            int found;
+            try {
+                found = PhoneNewVideos.check(getApplicationContext());
+            } catch (Throwable e) {
+                found = -1;
+            }
+            int result = found;
+            runOnUiThread(() -> {
+                if (isFinishing()) {
+                    return;
+                }
+                String text = result < 0 ? getString(R.string.phone_notify_check_failed)
+                        : result == 0 ? getString(R.string.phone_notify_check_none)
+                        : getResources().getQuantityString(R.plurals.phone_new_videos_count, result, result);
+                android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show();
+            });
+        }, "new-videos-now").start();
     }
 
     /** Theme: a drop-down under the row with the three choices, the current one ticked */

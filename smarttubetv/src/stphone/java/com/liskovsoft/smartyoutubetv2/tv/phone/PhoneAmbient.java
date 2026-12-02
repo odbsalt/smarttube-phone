@@ -34,6 +34,8 @@ final class PhoneAmbient {
     private final Drawable mDetailsBackground;
     private final Drawable mRootBackground;
     private boolean mActive;
+    /** Full screen with the comments beside it: the glow all around the video, on black */
+    private boolean mSide;
     private float mStrength = 0.52f;
 
     PhoneAmbient(Context context, View root, View videoBox, View details, int background) {
@@ -56,6 +58,13 @@ final class PhoneAmbient {
     void setStrength(float strength) {
         if (strength != mStrength) {
             mStrength = strength;
+            mGlow.invalidateSelf();
+        }
+    }
+
+    void setSide(boolean side) {
+        if (side != mSide) {
+            mSide = side;
             mGlow.invalidateSelf();
         }
     }
@@ -128,6 +137,10 @@ final class PhoneAmbient {
         @Override
         public void draw(@NonNull Canvas canvas) {
             Rect b = getBounds();
+            if (mSide) {
+                drawSide(canvas);
+                return;
+            }
             canvas.drawColor(mBackground);
             if (mNow == null) {
                 return;
@@ -148,6 +161,25 @@ final class PhoneAmbient {
             mFade.setShader(new LinearGradient(0, videoBottom, 0, videoBottom + below,
                     mBackground & 0x00FFFFFF, mBackground, Shader.TileMode.CLAMP));
             canvas.drawRect(b.left, videoBottom, b.right, b.bottom, mFade);
+        }
+
+        /** Around the video (left of the comments): its colours spread past it on every side, into the black */
+        private void drawSide(Canvas canvas) {
+            canvas.drawColor(Color.BLACK);
+            if (mNow == null) {
+                return;
+            }
+            float w = mVideoBox.getWidth();
+            float h = mVideoBox.getHeight();
+            mRect.set(mVideoBox.getLeft() - w * 0.2f, mVideoBox.getTop() - h * 0.25f,
+                    mVideoBox.getRight() + w * 0.2f, mVideoBox.getBottom() + h * 0.25f);
+            float strength = Math.min(1f, mStrength * 1.25f);
+            if (mBefore != null && mMix < 1f) {
+                mPaint.setAlpha(Math.round(255 * strength * (1f - mMix)));
+                canvas.drawBitmap(mBefore, null, mRect, mPaint);
+            }
+            mPaint.setAlpha(Math.round(255 * strength * (mBefore != null ? mMix : 1f)));
+            canvas.drawBitmap(mNow, null, mRect, mPaint);
         }
 
         @Override

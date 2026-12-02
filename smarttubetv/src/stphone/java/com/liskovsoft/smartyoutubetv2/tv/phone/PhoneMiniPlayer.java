@@ -537,6 +537,10 @@ final class PhoneMiniPlayer {
                 return;
             }
             mPlay.setImageResource(exo.getPlayWhenReady() ? R.drawable.ic_phone_pause : R.drawable.ic_phone_play);
+            // The screen stays on while the card plays (#93); a paused card lets it time out as usual
+            int state = exo.getPlaybackState();
+            setKeepScreenOn(exo.getPlayWhenReady() && (state == com.google.android.exoplayer2.Player.STATE_READY
+                    || state == com.google.android.exoplayer2.Player.STATE_BUFFERING));
             ViewGroup parent = (ViewGroup) getParent();
             if (parent != null && parent.getChildAt(parent.getChildCount() - 1) != this) {
                 bringToFront(); // a banner added later stays under the card

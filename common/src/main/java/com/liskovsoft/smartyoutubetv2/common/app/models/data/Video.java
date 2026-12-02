@@ -755,6 +755,10 @@ public final class Video {
         if (!isUpcoming || metadataTitle == null) {
             metadataTitle = metadata.getTitle();
         }
+        // A video opened by its link (a notification, a shared link) has only its id: its title comes with the metadata
+        if (title == null || title.isEmpty()) {
+            title = metadata.getTitle();
+        }
         metadataSecondTitle = metadata.getSecondTitle();
         // NOTE: Upcoming videos metadata wrongly reported as live (live == true, upcoming == false)
         //isLive = metadata.isLive();

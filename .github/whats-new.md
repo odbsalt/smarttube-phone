@@ -1,13 +1,8 @@
-- Cast to your TV, with no ads — Tap the cast button in the player and pick your TV. It plays on the TV's own player with nothing to install there (Google TV, Android TV, Chromecast and most smart TVs), and your phone is the remote.
-- Live chat like YouTube — Live streams show their chat under the video, or beside it in full screen. Once signed in, you can chat, choose which channel you post as, and use emoji.
-- Looks like YouTube — The player, the video details, the comments and the share sheet now match the YouTube app, down to your phone's own font. The title sits on one line, followed by small icons for like, dislike, share, save and download, and a comments card with the top comment.
-- Mini player inside the app — Swipe a video down or press Back and it keeps playing in a small player while you browse, on every Android version. Tap another video and it plays straight away.
-- Channel notifications — Once you subscribe, the button becomes a bell. For each channel, choose All (Shorts too), Personalised or None. You can manage them all in Settings › Notifications.
-- Playlists like YouTube — A playing playlist or mix shows what's next in a bar at the bottom. Tap the bar for the whole list, with repeat, shuffle and Save. Playlists and mixes in your feeds look like a stack.
-- Save playlists — Save any playlist to your library. Saved playlists from other channels have their own folder on the You tab, and you can remove them from there.
-- Sleep timer — In the player's settings (the gear), pick 10 minutes to 2 hours, or the end of the video. The time left shows at the bottom of the screen.
-- Share like YouTube — Share shows your apps and a Copy link button, and the link can start where you are in the video.
-- Shorts in search, and smoother Shorts — Shorts in search results show as tall tiles and open in the Shorts player. Swiping is smooth, even when you swipe fast.
-- Upright videos look right — Long videos filmed upright play in a tall player, and full screen stays upright.
-- Tidier Settings — TV-only options are gone, and everything is grouped: Account, Appearance, Playback, Notifications, Content, General and About.
-- Fixes — Comments no longer get stuck loading. There's no double seekbar, and no empty player screen after an update.
+- Videos no longer freeze a minute in — Playback was updated to keep up with YouTube's latest changes, so videos play past the one-minute mark without stopping.
+- Your own Shorts — When you're signed in, the Shorts tab starts with the latest Shorts from channels you subscribe to and grows from them, with more of your subscriptions' Shorts mixed in as you swipe.
+- Shorts on Home — Home now always shows a row of Shorts after the first videos, like the YouTube app (unless you've hidden Shorts from Home in Settings).
+- Comments beside the video in full screen — Like the YouTube app: the comments open on the right, the video keeps playing on the left with a soft glow of its colours around it.
+- Full screen buttons — In full screen, like, dislike, comments, save and share are now right under the seek bar. Comments open beside the video so it keeps playing.
+- Screen stays on — The screen no longer turns off while a video is playing. It goes back to normal when you pause.
+- Search inside a video — Tap the search button under the video and type a word: every moment it's said is listed and marked in yellow on the seek bar. Tap one to jump straight there. It shows on videos that have captions.
+- Notifications for new uploads, Shorts too — New videos, live streams and Shorts from the channels you follow now arrive even when StreamTube is closed, checked every 30 minutes. Shorts can be switched off in Settings › Notifications, where you can also let the check run past battery saving.
