@@ -160,6 +160,25 @@
     <!-- Você > Downloads -->
     <string name="phone_downloads">Downloads</string>
     <string name="phone_downloads_empty">Você ainda não baixou nada.\nUse a opção Baixar em um vídeo para salvá-lo aqui.</string>
+    <string name="phone_downloads_empty_title">Nenhum download ainda</string>
+    <string name="phone_downloads_shorts_empty_title">Nenhum Short ainda</string>
+    <string name="phone_downloads_music_empty_title">Nenhuma música ainda</string>
+    <string name="phone_downloads_video_hint">Toque em Baixar em um vídeo para assisti-lo off-line.</string>
+    <string name="phone_downloads_short_hint">Abra o menu de um Short e toque em Baixar.</string>
+    <string name="phone_downloads_music_hint">Toque em Baixar no player de música ou escolha Somente áudio em um vídeo.</string>
+    <plurals name="phone_downloads_summary">
+        <item quantity="one">%1$d download · %2$s</item>
+        <item quantity="other">%1$d downloads · %2$s</item>
+    </plurals>
+    <string name="phone_downloads_videos_tab">Vídeos</string>
+    <string name="phone_downloads_shorts_tab">Shorts</string>
+    <string name="phone_offline_badge">Baixado</string>
+    <string name="phone_offline_description">Descrição</string>
+    <string name="phone_offline_no_description">Nenhuma descrição foi salva com este arquivo.</string>
+    <string name="phone_offline_exit_fullscreen">Sair da tela cheia</string>
+    <string name="phone_offline_failed">Não foi possível reproduzir este arquivo baixado.</string>
+    <string name="phone_seek_back_10">Voltar 10 segundos</string>
+    <string name="phone_seek_ahead_10">Avançar 10 segundos</string>
     <string name="phone_downloads_total">%1$d · %2$s</string>
     <string name="phone_downloads_video">Vídeo</string>
     <string name="phone_downloads_audio">Áudio</string>
@@ -168,6 +187,7 @@
     <string name="phone_downloads_deleted">Download excluído</string>
     <string name="phone_downloads_delete_failed">Não foi possível excluir. Exclua-o pelo app Arquivos (Download/StreamTube).</string>
     <string name="phone_debug_log">Compartilhar log de depuração</string>
+    <string name="phone_offline_pip_unavailable">Picture-in-picture não está disponível neste dispositivo.</string>
     <string name="phone_pip_blocked">Desativado nas configurações do Android</string>
     <string name="phone_settings_customize">Personalizar</string>
     <string name="phone_tweak_you">Você</string>
@@ -176,6 +196,10 @@
     <string name="phone_tweak_you_top">Em cima, ao lado da pesquisa</string>
     <string name="phone_tweak_prev_next">Botões anterior e próximo</string>
     <string name="phone_tweak_prev_next_summary">Mostrados no player. Desative para não tocá-los sem querer ao avançar</string>
+    <string name="phone_tweak_volume_swipe">Gesto de deslizar para ajustar o volume</string>
+    <string name="phone_tweak_volume_swipe_summary">Deslize para cima ou para baixo no lado direito do player em tela cheia para ajustar o volume</string>
+    <string name="phone_tweak_brightness_swipe">Gesto de deslizar para ajustar o brilho</string>
+    <string name="phone_tweak_brightness_swipe_summary">Deslize para cima ou para baixo no lado esquerdo do player em tela cheia para ajustar o brilho</string>
     <string name="phone_customize_intro">Deixe o StreamTube do seu jeito. As mudanças valem na hora.</string>
     <string name="phone_customize_layout">Layout</string>
     <string name="phone_customize_player">Player</string>
